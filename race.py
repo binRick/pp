@@ -61,7 +61,14 @@ def direction(x):
     return f"{abs(x)} pixels " + ("LEFT" if x < 0 else "RIGHT")
 
 
-def ask(model, facts, step, pulse, words):
+def advice(facts):
+    speed = facts["speed"]
+    gear = "low" if speed < 130 else "high" if speed >= 170 else facts["gear"]
+    bend = any(facts[k] is None or abs(facts[k]) > threshold for k, threshold in (("near", 45), ("far", 25)))
+    return ("brake" if speed >= 210 and bend else "gas"), gear
+
+
+def ask(model, facts, step, pulse, words, coach=False, clean=False):
     content = f"{PROMPT}\nNext {step} frames, steering pulse {pulse} frames.\n{json.dumps(facts)}"
     if words:
         content = f"""Drive Pole Position. Qualify as fast as possible. You have the wheel.
@@ -71,6 +78,11 @@ Give a brief reason in 3 words. /no_think
 Speed {facts["speed"]} km/h in {facts["gear"]} gear. Score {facts["score"]}. Clock {facts["time"]}.
 Road ahead: {direction(facts["far"])}. Road center now: {direction(facts["near"])}.
 Steering lasts {pulse} frames. Pedal lasts {step} frames. JSON only."""
+    if coach:
+        pedal, target = advice(facts)
+        content += f"\nPit radio: Set pedal to {pedal} and gear to {target} now. Follow these two orders exactly. You decide steering. /no_think"
+    if clean:
+        content = content.replace(" /no_think", "")
     body = {
         "model": model,
         "messages": [{"role": "user", "content": content}],
@@ -101,17 +113,28 @@ def checksum(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def race(path, model, step, pulse, limit, replay, capture, words):
+def race(path, model, step, pulse, limit, replay, capture, words, coach=False, assist=None):
+    if coach and (assist or not words or model == "control"):
+        raise ValueError("Use --coach with a model and --words")
+    if assist and not replay:
+        original = Path("tapes/tap.jsonl")
+        base, *steering = map(json.loads, original.read_text().splitlines())
+        model, step, pulse = "tap+" + assist, base["step"], base["pulse"]
+        first_upshift = next(i for i, row in enumerate(steering) if row["move"]["gear"] == "high")
+        limit = min(limit, len(steering))
     if replay:
         header, *source = map(json.loads, path.read_text().splitlines())
         if not source:
             raise ValueError("Empty tape")
         limit = len(source)
+        coach = header.get("coach", False)
         words = header.get("words", False)
         model, step, pulse = (header[k] for k in ("model", "step", "pulse"))
     identity = {"model": model, "step": step, "pulse": pulse, "rom": checksum(ROM), "core": checksum(CORE)}
     if words:
         identity["words"] = True
+    if coach:
+        identity["coach"] = True
     if replay and identity != header:
         raise ValueError("Wrong ROM or core")
     if not 1 <= pulse <= step or step < 2:
@@ -133,6 +156,15 @@ def race(path, model, step, pulse, limit, replay, capture, words):
             start = time.monotonic()
             if replay:
                 move = saved["move"]
+            elif assist:
+                pedal, target = advice(facts)
+                move = dict(steering[i]["move"], why="Fixed steering, scripted " + assist)
+                if assist in ("brake", "both"):
+                    move["pedal"] = pedal
+                if assist == "delay" and gear == "low":
+                    move["gear"] = target
+                if assist in ("gear", "both") or (assist == "recover" and i > first_upshift):
+                    move["gear"] = target
             elif model == "control":
                 move = {
                     "steer": "straight",
@@ -141,7 +173,7 @@ def race(path, model, step, pulse, limit, replay, capture, words):
                     "why": "Full throttle, no steering",
                 }
             else:
-                move = ask(model, facts, step, pulse, words)
+                move = ask(model, facts, step, pulse, words, coach)
             ms = round((time.monotonic() - start) * 1000)
             masks = inputs(move, gear, step, pulse)
             gear = move["gear"]
@@ -208,5 +240,8 @@ if __name__ == "__main__":
     p.add_argument("--limit", type=int, default=160)
     p.add_argument("--replay", action="store_true")
     p.add_argument("--words", action="store_true")
+    variants = p.add_mutually_exclusive_group()
+    variants.add_argument("--coach", action="store_true")
+    variants.add_argument("--assist", choices=["gear", "brake", "both", "delay", "recover"])
     p.add_argument("--capture", type=Path)
     race(**vars(p.parse_args()))

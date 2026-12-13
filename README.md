@@ -53,6 +53,26 @@ Four questions guide these runs.
 
 The second prompt changed the wording, categorized small offsets as centered and asked for shorter explanations. We also shortened the steering pulse. These runs show the combined result. Isolating each change needs more trials. The planned multi-model league and race against CPU traffic are still ahead.
 
+
+## What JP's pit crew changed
+
+**Can it brake and shift?** Yes. The pit radio gives Qwen a pedal and a gear recommendation in words on each turn. Qwen still submits all three controls. It followed 119 of 119 recommendations, braked on decisions 19 and 20 and downshifted on decision 23. From decision 20 to 119, every estimate placed the road to the right. Qwen turned left all 100 times. It scored [4,500](tapes/coach.jsonl).
+
+**What did those inputs buy us?** We replayed all 119 steering choices from Qwen's 6,370-point run, matching the left and right button bits for each of the 3,570 frames. These are real game runs with scripted changes. No new model calls. The road under the car changes when you change speed, so the same steering tap can help on one trajectory and hurt on another.
+
+| Fixed steering | Posted points | Change | Shifts | Brake calls |
+|---|---:|---:|---:|---:|
+| [Original Qwen](tapes/tap.jsonl) | 6,370 | 0 | 1 | 0 |
+| [Brake only](tapes/brake.jsonl) | 6,150 | −220 | 1 | 4 |
+| [Delay the single shift](tapes/delay.jsonl) | 6,900 | +530 | 1 | 0 |
+| [Original first shift, then automatic](tapes/recover.jsonl) | 6,180 | −190 | 8 | 0 |
+| [Automatic throughout](tapes/gear.jsonl) | **7,110** | **+740** | 6 | 0 |
+| [Automatic and brake](tapes/both.jsonl) | 6,250 | −120 | 6 | 3 |
+
+- **Shift timing.** The original shifted at 151 km/h. Waiting until 172 moved the first stop from the end of decision 21 to the end of decision 37. That gained 7.92 seconds before the first stop. Subsequent automatic shifts added another 210 points on that path. On the original path the same recovery logic lost 190.
+- **Braking.** With just the brake rule, decision 19 reduced speed from 301 to 256 km/h against 294 on gas. Both reached zero by the end of decision 21. The warning came when the near estimate was already 36 pixels to the right.
+- **Pit rules.** Shift up at 170 km/h or above and down below 130. Keep the previous gear in between. Brake at 210 or above if either reading is missing, the absolute near offset exceeds 45 pixels or the far offset exceeds 25. Otherwise accelerate. These thresholds are experimental.
+
 ## 🛠 How it works
 
 1. [cabinet.py](cabinet.py) boots MAME 2003-Plus via libretro, inserts a credit and starts qualifying. Each process uses fresh save and configuration directories.
@@ -76,6 +96,10 @@ ollama pull qwen3:4b
 uv run python race.py build/my-hold.jsonl
 uv run python race.py build/my-tap.jsonl --words --pulse 4
 uv run python race.py build/my-control.jsonl --model control
+uv run python race.py build/my-coach.jsonl --words --pulse 4 --coach
+for mode in brake delay recover gear both; do
+    uv run python race.py "build/my-$mode.jsonl" --assist "$mode"
+done
 ```
 
 The fetch script downloads the current Apple Silicon nightly and preserves an existing core. The recordings use MAME 2003-Plus build `5c844d2`. A different nightly may have a different hash. Replay requires the exact ROM and core checksums in the first line of each tape. New recordings can use a compatible newer build. The model tag was `qwen3:4b` (Ollama digest prefix `359d7dd4bcda`). Model answers can change between recordings.
