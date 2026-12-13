@@ -35,6 +35,10 @@ OUT.mkdir(exist_ok=True)
 
 @lru_cache(None)
 def load(name):
+    if Path(f"tapes/racer/{name}.proof").is_file():
+        from telemetry import trained
+
+        return trained(name)
     rows = [json.loads(s) for s in Path(f"tapes/{name}.jsonl").read_text().splitlines()]
     with np.load(BUILD / (name + ".npz")) as a:
         frames, audio = a["images"], a["audio"].astype(np.float32) / 32768
@@ -70,14 +74,16 @@ def timeline(name):
             cues += subtitles(line, t / RATE + 0.14, seconds)
         else:
             # Let the engine play at the normal, unducked level.
-            duration = 4 * RATE
+            duration = round((freeze[0] if freeze else 4) * RATE)
             vo = np.empty((0, 2))
         _rows, images, _ = load(tape)
         start = min(round(sec * FPS), len(images) - math.ceil(duration * FPS / RATE))
-        if sec < 0:
+        if tape == "fastest":
+            start = min(max(0, 278 + round(sec * FPS)), len(images) - math.ceil(duration * FPS / RATE))
+        elif sec < 0:
             start = len(images) - math.ceil(duration * FPS / RATE)
         assert start >= 0
-        held = freeze[0] if freeze else 0
+        held = freeze[0] if line and freeze else 0
         shots.append((t, duration, tape, start, title, vo, held))
         t += duration
     return t, shots, cues
@@ -191,7 +197,7 @@ def stamp(seconds):
 
 
 def render(name, director=None):
-    wide = director is not None or name in ("story", "duel")
+    wide = (director is not None and name != "made-it") or name in ("story", "duel")
     if name == "duel":
         src = load("tap")[2]
         total = math.ceil(len(src) / SPF) + 60

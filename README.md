@@ -19,6 +19,8 @@ Every few frames the race pauses, the model reads the track, and it picks its ne
 
 ---
 
+**[We finished all three laps!](https://youtu.be/Otuko7BvSUk)** After five language models missed the cutoff, a small controller trained specifically for Fuji earned **third on the grid in 60.33 seconds**. After further training it completed the race in **185.78 seconds** with **one second left** and **43,400 points**. [See how the training worked](#training-at-fuji).
+
 **Five-model result.** Gemma 3 4B posted **7,130**, beating Qwen by 760 and the no-steering script by 1,130. Nobody qualified. Gemma even edged out the best scripted shift test by 20 points.
 
 **Original experiment.** Qwen3 4B scored 3,440 with long steering inputs and **6,370** with short taps and a rewritten prompt. The script scored 6,000. Neither model run qualified. Across all 238 decisions, Qwen chose gas every time.
@@ -111,6 +113,54 @@ Four of 15 pairs differed on at least one control. None changed at the bend. Eve
 - **Braking.** With just the brake rule, decision 19 reduced speed from 301 to 256 km/h against 294 on gas. Both reached zero by the end of decision 21. The warning came when the near estimate was already 36 pixels to the right.
 - **Pit rules.** Shift up at 170 km/h or above and down below 130. Keep the previous gear in between. Brake at 210 or above if either reading is missing, the absolute near offset exceeds 45 pixels or the far offset exceeds 25. Otherwise accelerate. These thresholds are experimental.
 
+## Training at Fuji
+
+JP suggested better braking and shifting. The experiment started with five language models, then switched to a small feedback controller. The search changed steering gains, lane offsets, speed targets and shift thresholds. It never updated a language model. The training and replay use **one deterministic boot**, so these results say little about unfamiliar traffic.
+
+| Selected replay | What changed | Cabinet lap time | Starting grid | Bonus |
+|---|---|---:|---:|---:|
+| [Points](tapes/racer/points.plan) | Aim off center to hold a line | Did not qualify | — | — |
+| [Section training](tapes/racer/firstgrid.plan) | Keep several strong approaches to the next corner | 67.47 s | 7th | 400 |
+| [Lap time](tapes/racer/fastest.plan) | Rank by the cabinet’s results screen | 61.33 s | 4th | 1,000 |
+| [Refinement](tapes/racer/refined.plan) | Try 750 more changes to timing and control | 60.33 s | 3rd | 1,400 |
+
+Each selected driver reads road edges and the speed display every six frames. It adjusts the steering pulse, changes gear and chooses gas, coast or brake. The fourth-place run applied three consecutive brake commands, just under 0.30 seconds. The game clock advances at a different rate from video playback. Lap times and grid positions above come directly from the results panel.
+
+**The race.** Two runs use identical inputs through frame 3,239, including a crash right off the grid. The first keeps the final qualifying settings and posts 18,840. The second tries different settings over 333 section trials. It reaches the checkpoint with four on the clock, gets another 50 and posts 30,820. Both runs end before the finish. The original section search counted stops only after the shared launch. The replay records the whole start.
+
+**A better start.** With a straight launch the car reached 156 km/h while the original was stopped. Two more runs with shorter training sections had scored 31,550 and 31,090 before the launch fix. Retraining with the fix got us to lap three. The clock went from 12 to 62 and then from 1 to 61. This [run](tapes/racer/launch.proof) posted **41,940**, including a 1,250-point passing bonus.
+
+**Finishing the race.** A later run scored 43,180 but timed out within sight of the finish line. We moved the lane change earlier. The [final controller](tapes/racer/pass.plan) made both checkpoints and reached GOAL with **1 second remaining**. The [replay](tapes/racer/pass.proof) records the cabinet’s race time of 185.78 seconds. The score rose from 41,850 to 43,400 with 27 passes at 50 points each and 200 points for the remaining second. The number one on the high-score screen is the entry on that machine’s leaderboard.
+
+### Reproduce the search
+
+Set up the emulator as described below. Replay needs only the tracked [plans and proofs](tapes/racer) and your matching local core and ROM. Each proof includes the decision trace, checksums, lap time, starting position and a digest of the captured lead-in audio, all driven frames and their audio. An existing proof is never overwritten. The per-generation JSON files contain trial scores. A lap time of 9999 marks a missed cutoff. For a quick verification without writing any movie frames, use `uv run python champion.py pass --audit`.
+
+```sh
+# Cold-boot replays generate local captures for the edit.
+for name in rookie points firstgrid fastest refined unchanged grandprix sprint precision launch final pass; do
+    uv run python champion.py "$name" --verify
+done
+uv run python lights.py
+
+# Optional retraining in a separate checkout with fresh build logs.
+uv run python racer.py
+uv run python racer.py --lane --seed 42 --generations 16 --log build/lane.jsonl
+uv run python stages.py
+uv run python pole.py
+uv run python champion.py --select
+uv run python refine.py
+uv run python champion.py --select
+uv run python grandprix.py
+uv run python grandprix.py --select grandprix
+for stage in sprint precision launch final pass; do
+    uv run python grandprix.py "--$stage"
+    uv run python grandprix.py --select "$stage"
+done
+```
+
+The 11 tracked search logs cover 4,362 trials, including partial laps. The search runs up to five isolated emulator processes. The first two passes try 200 and 320 controllers. The next searches extend several candidate runs section by section, optimize the lap time, then train in traffic. The logs use exclusive creation. Run `champion.py NAME` once to record a new plan under an unused name, then add `--verify` on a fresh boot.
+
 ## 🛠 How it works
 
 1. [cabinet.py](cabinet.py) boots MAME 2003-Plus via libretro, inserts a credit and starts qualifying. Each process uses fresh save and configuration directories.
@@ -151,12 +201,15 @@ The fetch script downloads the current Apple Silicon nightly and preserves an ex
 
 Watch on YouTube · [I Let an AI Drive Pole Position. It Never Hit the Brakes.](https://youtu.be/hYbHU6wNy4I)
 
-| Local cut | Format | Story |
+| Video | Format | Story |
 |---|---|---|
-| `renders/grid.mp4` | 1920×1080 | Five models, paired replays and 30 shared-situation prompts |
-| `renders/pit-stop.mp4` | 1920×1080 | JP's request, including five controlled changes and a fresh Qwen run |
-| `renders/hundred-lefts.mp4` | 1080×1920 | The driver follows orders and steers the wrong way 100 times |
-| `renders/starting-line.mp4` | 1080×1920 | Granite and Llama go head to head |
+| [`grid`](https://youtu.be/KLjayIfzy-8) | 1920×1080 | Five models, paired replays and 30 shared-situation prompts |
+| [`pit-stop`](https://youtu.be/ATeyvLzLnMg) | 1920×1080 | JP's request, including five controlled changes and a fresh Qwen run |
+| [`hundred-lefts`](https://youtu.be/Pitv185Pr1k) | 1080×1920 | The driver follows orders and steers the wrong way 100 times |
+| [`starting-line`](https://youtu.be/ioulJ5_VDGo) | 1080×1920 | Granite and Llama go head to head |
+| [`qualifying`](https://youtu.be/MuO6wurYEcc) | 1920×1080 | From missing the cutoff to third on the grid |
+| [`made-it`](https://youtu.be/YiwWnYG3u48) | 1080×1920 | The original arcade voice and three qualifying laps |
+| [`traffic`](https://youtu.be/Otuko7BvSUk) | 1920×1080 | From a crash at the lights to finishing all three laps |
 | `renders/story.mp4` | 1920×1080 | Building the controller, reading the road and comparing results |
 | `renders/duel.mp4` | 1920×1080 | Both Qwen drives from start to results, side by side with run 2 audio |
 | `renders/wrong-way.mp4` | 1080×1920 | Why did it turn left on a straight? |
@@ -164,7 +217,9 @@ Watch on YouTube · [I Let an AI Drive Pole Position. It Never Hit the Brakes.](
 
 The panel shows telemetry **at the decision**, held until the next response. The game HUD keeps moving. The narrated edits include captions, matching SRT files and marked freeze frames. [story.py](story.py) contains the edit list. Videos, ROMs, voice files and emulator binaries stay outside Git.
 
-**For the first successful qualification video** · Use the cabinet's “Prepare to qualify” call at the start of that attempt, with the narrator silent. The game says this before a lap starts. The call itself is no indication of success. [cabinet_call.py](cabinet_call.py) captures the original pre-lap audio from the local ROM to `renders/prepare-to-qualify.wav`, outside Git.
+**Arcade audio.** The qualification film includes the cabinet’s “Prepare to qualify” call with the narrator silent. The game says this before a lap starts. The call itself is no indication of success. [cabinet_call.py](cabinet_call.py) captures the original pre-lap audio from the local ROM to `renders/prepare-to-qualify.wav`, outside Git.
+
+Browse more AI gameplay on YouTube · [Racing](https://www.youtube.com/playlist?list=PLZGJ7iUqs-XQ) · [Fighting](https://www.youtube.com/playlist?list=PLEh0G2dScvOU) · [Arcade shooters](https://www.youtube.com/playlist?list=PLGvCeb0I07_s) · [Action and adventure](https://www.youtube.com/playlist?list=PLLQEu1RecEDE) · [Strategy and experiments](https://www.youtube.com/playlist?list=PLN40aVbOGUyE)
 
 ### Rebuild the cuts on the production Mac
 
@@ -186,7 +241,8 @@ done
 uv run python episodes.py check
 # Review the phonemes before generating the voice.
 uv run python episodes.py speak
-for name in grid pit-stop hundred-lefts starting-line; do
+# Run the cold-boot replays and lights.py above before the last three cuts.
+for name in grid pit-stop hundred-lefts starting-line qualifying made-it traffic; do
     uv run python episodes.py "$name"
 done
 uv run python cabinet_call.py

@@ -7,7 +7,9 @@ import soundfile as sf
 
 import field
 import pit
+import route
 import story
+import traffic
 
 
 def radio(path):
@@ -29,6 +31,8 @@ def radio(path):
 if __name__ == "__main__":
     story.VOICE = story.BUILD / "radio-onyx"
     story.CUTS.clear()
+    story.CUTS["traffic"] = traffic.CUT
+    story.CUTS.update({"qualifying": route.LONG, "made-it": route.SHORT})
     story.CUTS.update({"grid": field.CUT, "starting-line": field.SHORT})
     story.CUTS.update({"pit-stop": pit.CUT, "hundred-lefts": pit.SHORT})
     if sys.argv[1] in ("check", "speak"):
@@ -37,4 +41,11 @@ if __name__ == "__main__":
         import render
         from broadcast import direct
 
-        render.render(sys.argv[1], None if sys.argv[1] in ("hundred-lefts", "starting-line") else direct)
+        if sys.argv[1] == "traffic":
+            render.render("traffic", traffic.direct)
+        elif sys.argv[1] in ("qualifying", "made-it"):
+            from telemetry import program
+
+            render.render(sys.argv[1], program(sys.argv[1] == "made-it"))
+        else:
+            render.render(sys.argv[1], None if sys.argv[1] in ("hundred-lefts", "starting-line") else direct)
