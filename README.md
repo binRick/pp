@@ -82,6 +82,8 @@ The fetch script downloads the current Apple Silicon nightly and preserves an ex
 
 ## 📺 Videos
 
+Watch on YouTube · [I Let an AI Drive Pole Position. It Never Hit the Brakes.](https://youtu.be/hYbHU6wNy4I)
+
 | Local cut | Format | Story |
 |---|---|---|
 | `renders/story.mp4` | 1920×1080 | Building the controller, reading the road and comparing results |
