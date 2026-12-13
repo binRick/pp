@@ -19,7 +19,9 @@ Every few frames the race pauses, the model reads the track, and it picks its ne
 
 ---
 
-**Three verified qualifying runs.** Qwen3 4B scored 3,440 with long steering inputs and **6,370** with short taps and a rewritten prompt. The script scored 6,000. Neither model run qualified. Across all 238 decisions, Qwen chose gas every time.
+**Five-model result.** Gemma 3 4B posted **7,130**, beating Qwen by 760 and the no-steering script by 1,130. Nobody qualified. Gemma even edged out the best scripted shift test by 20 points.
+
+**Original experiment.** Qwen3 4B scored 3,440 with long steering inputs and **6,370** with short taps and a rewritten prompt. The script scored 6,000. Neither model run qualified. Across all 238 decisions, Qwen chose gas every time.
 
 ## 🎯 The plan
 
@@ -51,8 +53,44 @@ Four questions guide these runs.
 
 **Decision 19, run 2.** At 301 km/h Qwen chose right, high gear and gas. It called the situation “centered.” Three decisions later the car was stationary, with 1,930 points.
 
-The second prompt changed the wording, categorized small offsets as centered and asked for shorter explanations. We also shortened the steering pulse. These runs show the combined result. Isolating each change needs more trials. The planned multi-model league and race against CPU traffic are still ahead.
+The second prompt changed the wording, categorized small offsets as centered and asked for shorter explanations. We also shortened the steering pulse. These runs show the combined result. Isolating each change needs more trials.
 
+### Five models at Fuji
+
+One attempt per model, with the exact prompt and four-frame steering taps from Qwen's second run. The Qwen recording is reused. Each driver starts with the same observations. Once the controls differ, the cars encounter different situations. The emulator waits for each reply, so inference time costs no game time. All five runs have 119 decisions and use local Ollama models at temperature zero.
+
+| Driver | Posted score | Gas | Brake | Coast | Shifts | Ollama digest prefix |
+|---|---:|---:|---:|---:|---:|---|
+| [gemma3:4b](tapes/gemma.jsonl) | 7,130 | 119 | 0 | 0 | 4 | `68ceab7e468a` |
+| [qwen3:4b](tapes/tap.jsonl) | 6,370 | 119 | 0 | 0 | 1 | `359d7dd4bcda` |
+| [granite3.3:2b](tapes/granite.jsonl) | 0 | 0 | 0 | 119 | 0 | `07bd1f170855` |
+| [llama3.2:3b](tapes/llama.jsonl) | 0 | 2 | 117 | 0 | 1 | `a80c4f17acd5` |
+| [smollm2:1.7b](tapes/smol.jsonl) | 0 | 0 | 119 | 0 | 0 | `cef4a1e09247` |
+
+**How Gemma pulled ahead.** It stayed in low gear for the first 28 decisions. On decision 24 the near reading was just 6 pixels right, but the far reading was 52 pixels right. Gemma made five consecutive right taps at around 182 km/h. By its first upshift it led Qwen by 50 points. By decision 45 that lead was 700. Gemma hit zero twice and downshifted at the next decision both times. Both models chose gas 119 times.
+
+| Decision | Gemma points | Qwen points | Difference |
+|---|---:|---:|---:|
+| 19 | 1,180 | 1,670 | −490 |
+| 29 | 2,030 | 1,980 | +50 |
+| 45 | 3,190 | 2,490 | +700 |
+| Posted | 7,130 | 6,370 | +760 |
+
+The first three rows use the score seen *before* the model chose its input. [stats.py](stats.py) lists the posted score and score at the cutoff separately. Its speed statistics use decision samples in km/h. A stop counts a transition from positive speed to zero during an interval. The `toward` column counts taps toward the near reading when it exceeds 8 pixels in either direction. This is a sensor agreement measure. A bend can call for steering away from that reading.
+
+**Three ways to score zero.** Granite steered left and coasted for the whole countdown. SmolLM2 held the brake and kept the wheel straight. Their final 120 frames and audio have matching hashes. Llama reached 19 km/h, upshifted, braked on decisions 2–118, then selected gas on the last decision. Every one of its explanations was the literal text `/no_think` from the original prompt.
+
+**A second test with identical inputs.** We sent each model the observations from Qwen's decisions 1, 19 and 22, first with the original prompt, then with just the literal `/no_think` removed. Ollama's `think` option stayed false. These [30 replies](tapes/probes.jsonl) never touched the controls. The board below shows the first prompt in each pair.
+
+| Model | At rest on the grid | Right bend at 301 km/h | At rest after impact | Different controls on second prompt |
+|---|---|---|---|---|
+| Qwen | Left, gas, low | Left, gas, high | Left, gas, high | Recovery |
+| Gemma | Straight, gas, low | Right, gas, high | Right, gas, low | None |
+| Granite | Left, coast, low | Right, coast, high | Right, coast, low | Recovery |
+| Llama | Right, gas, low | Right, brake, high | Right, brake, high | Start |
+| SmolLM2 | Straight, brake, low | Right, brake, high | Right, brake, high | Start |
+
+Four of 15 pairs differed on at least one control. None changed at the bend. Even the unchanged prompt produced a different Qwen turn from the original tape. The evidence supports exact replay of recorded decisions. A new inference can give a different answer, and these pairs alone cannot separate prompt effects from that variability.
 
 ## What JP's pit crew changed
 
@@ -96,13 +134,18 @@ ollama pull qwen3:4b
 uv run python race.py build/my-hold.jsonl
 uv run python race.py build/my-tap.jsonl --words --pulse 4
 uv run python race.py build/my-control.jsonl --model control
+for tag in granite3.3:2b llama3.2:3b smollm2:1.7b gemma3:4b; do
+    ollama pull "$tag"
+    uv run python race.py "build/$tag.jsonl" --words --pulse 4 --model "$tag"
+done
+uv run python probes.py build/my-probes.jsonl
 uv run python race.py build/my-coach.jsonl --words --pulse 4 --coach
 for mode in brake delay recover gear both; do
     uv run python race.py "build/my-$mode.jsonl" --assist "$mode"
 done
 ```
 
-The fetch script downloads the current Apple Silicon nightly and preserves an existing core. The recordings use MAME 2003-Plus build `5c844d2`. A different nightly may have a different hash. Replay requires the exact ROM and core checksums in the first line of each tape. New recordings can use a compatible newer build. The model tag was `qwen3:4b` (Ollama digest prefix `359d7dd4bcda`). Model answers can change between recordings.
+The fetch script downloads the current Apple Silicon nightly and preserves an existing core. The recordings use MAME 2003-Plus build `5c844d2`. A different nightly may have a different hash. Replay requires the exact ROM and core checksums in the first line of each tape. New recordings can use a compatible newer build. The original model tag was `qwen3:4b` (Ollama digest prefix `359d7dd4bcda`). Model answers can change between recordings.
 
 ## 📺 Videos
 
@@ -110,12 +153,18 @@ Watch on YouTube · [I Let an AI Drive Pole Position. It Never Hit the Brakes.](
 
 | Local cut | Format | Story |
 |---|---|---|
+| `renders/grid.mp4` | 1920×1080 | Five models, paired replays and 30 shared-situation prompts |
+| `renders/pit-stop.mp4` | 1920×1080 | JP's request, including five controlled changes and a fresh Qwen run |
+| `renders/hundred-lefts.mp4` | 1080×1920 | The driver follows orders and steers the wrong way 100 times |
+| `renders/starting-line.mp4` | 1080×1920 | Granite and Llama go head to head |
 | `renders/story.mp4` | 1920×1080 | Building the controller, reading the road and comparing results |
 | `renders/duel.mp4` | 1920×1080 | Both Qwen drives from start to results, side by side with run 2 audio |
 | `renders/wrong-way.mp4` | 1080×1920 | Why did it turn left on a straight? |
 | `renders/turn-one.mp4` | 1080×1920 | Can it beat the script that never steers? |
 
 The panel shows telemetry **at the decision**, held until the next response. The game HUD keeps moving. The narrated edits include captions, matching SRT files and marked freeze frames. [story.py](story.py) contains the edit list. Videos, ROMs, voice files and emulator binaries stay outside Git.
+
+**For the first successful qualification video** · Use the cabinet's “Prepare to qualify” call at the start of that attempt, with the narrator silent. The game says this before a lap starts. The call itself is no indication of success. [cabinet_call.py](cabinet_call.py) captures the original pre-lap audio from the local ROM to `renders/prepare-to-qualify.wav`, outside Git.
 
 ### Rebuild the cuts on the production Mac
 
@@ -129,6 +178,18 @@ uv run python story.py check
 # Review the phonemes before generating the voice.
 uv run python story.py speak
 uv run python render.py
+
+# Follow-ups have a separate Onyx voice cache and a light stereo modulation effect.
+for name in granite llama smol gemma brake delay recover gear both coach; do
+    uv run python race.py "tapes/$name.jsonl" --replay --capture "build/$name.npz"
+done
+uv run python episodes.py check
+# Review the phonemes before generating the voice.
+uv run python episodes.py speak
+for name in grid pit-stop hundred-lefts starting-line; do
+    uv run python episodes.py "$name"
+done
+uv run python cabinet_call.py
 ```
 
 ---

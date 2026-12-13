@@ -218,9 +218,9 @@ def clip(text):
     return VOICE / (hashlib.sha256(text.replace("|", " ").encode()).hexdigest()[:16] + ".wav")
 
 
-def prepare(action):
+def prepare(action, voice="am_puck", speed=1.05, effect=None):
     VOICE.mkdir(parents=True, exist_ok=True)
-    lines = [s[3].replace("|", " ") for cut in CUTS.values() for s in cut if not clip(s[3]).exists()]
+    lines = [s[3].replace("|", " ") for cut in CUTS.values() for s in cut if s[3] and not clip(s[3]).exists()]
     if not lines:
         return
     if action == "check":
@@ -228,11 +228,14 @@ def prepare(action):
         subprocess.run(["bash", "build/kokoro.sh", "check", "-f", "build/lines.txt"], check=True)
         return
     jobs = [[str((BUILD / clip(t).name).resolve()), t] for t in lines]
-    (BUILD / "job.json").write_text(json.dumps({"voice": "am_puck", "speed": 1.05, "lines": jobs}))
+    (BUILD / "job.json").write_text(json.dumps({"voice": voice, "speed": speed, "lines": jobs}))
     subprocess.run(["bash", "build/kokoro.sh", "speak", "build/job.json"], check=True)
     tails = Path.home() / ".claude/skills/mixing-glitch-free-voiceovers/vo_tails.py"
     for path, text in jobs:
         subprocess.run([sys.executable, tails, "trim", path, clip(text)], check=True)
+        if effect:
+            effect(clip(text))
+            subprocess.run([sys.executable, tails, "trim", clip(text), clip(text)], check=True)
     subprocess.run([sys.executable, tails, "check", *VOICE.glob("*.wav")], check=True)
 
 

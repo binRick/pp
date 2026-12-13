@@ -51,7 +51,7 @@ def load(name):
 
 
 def subtitles(script, start, duration):
-    script = script.replace("Kwen", "Qwen").replace("J P", "JP")
+    script = script.replace("Kwen", "Qwen").replace("J P", "JP").replace("Small L M two", "SmolLM2")
     lines = script.split("|")
     weights = np.array([len(s) + 4 * s.endswith((".", "?")) for s in lines])
     times = start + duration * np.r_[0, weights.cumsum()] / weights.sum()
@@ -62,17 +62,22 @@ def timeline(name):
     shots, cues = [], []
     t = 0
     for j, (tape, sec, title, line, *freeze) in enumerate(CUTS[name]):
-        vo, rate = sf.read(clip(line), dtype="float32", always_2d=True)
-        assert rate == SR
-        seconds = len(vo) / SR
-        duration = math.ceil((seconds + (1.85 if j == len(CUTS[name]) - 1 else 0.53)) * RATE)
+        if line:
+            vo, rate = sf.read(clip(line), dtype="float32", always_2d=True)
+            assert rate == SR
+            seconds = len(vo) / SR
+            duration = math.ceil((seconds + (1.85 if j == len(CUTS[name]) - 1 else 0.53)) * RATE)
+            cues += subtitles(line, t / RATE + 0.14, seconds)
+        else:
+            # Let the engine play at the normal, unducked level.
+            duration = 4 * RATE
+            vo = np.empty((0, 2))
         _rows, images, _ = load(tape)
         start = min(round(sec * FPS), len(images) - math.ceil(duration * FPS / RATE))
         if sec < 0:
             start = len(images) - math.ceil(duration * FPS / RATE)
         assert start >= 0
         held = freeze[0] if freeze else 0
-        cues += subtitles(line, t / RATE + 0.14, seconds)
         shots.append((t, duration, tape, start, title, vo, held))
         t += duration
     return t, shots, cues
@@ -109,6 +114,8 @@ def mix(total, shots):
             b[:SR] *= ramp(SR)[::-1]
             b[SR:] = 0
         track[a : a + len(b)] += b
+        if not len(vo):
+            continue
         k = a + round(0.14 * SR)
         voice[k : k + len(vo)] = vo
         lo, hi = k - 6000, k + len(vo) + 12000
@@ -183,8 +190,8 @@ def stamp(seconds):
     return f"00:{ms // 60000:02d}:{ms // 1000 % 60:02d},{ms % 1000:03d}"
 
 
-def render(name):
-    wide = name in ("story", "duel")
+def render(name, director=None):
+    wide = director is not None or name in ("story", "duel")
     if name == "duel":
         src = load("tap")[2]
         total = math.ceil(len(src) / SPF) + 60
@@ -194,7 +201,8 @@ def render(name):
         seq, marks = comparison(total), []
     else:
         total, shots, cues = timeline(name)
-        audio, seq = mix(total, shots), frames(shots, cues, not wide)
+        audio = mix(total, shots)
+        seq = director(shots, cues) if director else frames(shots, cues, not wide)
         marks = [s[0] / RATE for s in shots]
         (OUT / (name + ".srt")).write_text(
             "".join(f"{j}\n{stamp(a)} --> {stamp(b)}\n{s}\n\n" for j, (a, b, s) in enumerate(cues, 1))

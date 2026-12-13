@@ -106,13 +106,14 @@ class Cabinet:
             self.lib.retro_run()
             self.frame += 1
 
-    def start(self):
+    def start(self, *, keep_audio=False):
         self.run(459)
         self.run(6, 4)
         self.run(44)
         self.run(10, 8)
         self.run(500)
-        self.audio.clear()
+        if not keep_audio:
+            self.audio.clear()
 
     def close(self):
         self.lib.retro_unload_game()

@@ -112,7 +112,15 @@ def panel(name, row, heading, short, held):
         labels(
             d, 1230, 655, 225, 211, [("STEER", m["steer"]), ("PEDAL", m["pedal"]), ("GEAR", m["gear"])], color
         )
-        text(d, 1230, 809, "MODEL REPLY" if name != "control" else "SCRIPT RULE", 26, DIM, "mono")
+        text(
+            d,
+            1230,
+            809,
+            "SCRIPT RULE" if name == "control" or m["why"].startswith("Fixed steering,") else "MODEL REPLY",
+            26,
+            DIM,
+            "mono",
+        )
         for j, line in enumerate(wrap("“" + m["why"] + "”", 31)):
             text(d, 1230, 858 + j * 41, line, 37, PAPER, "bold", width=612)
     if "final" in row:
