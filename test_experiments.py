@@ -73,3 +73,34 @@ class Experiments(unittest.TestCase):
         for row in rows[19:]:
             self.assertGreater(row["facts"]["near"], 8)
             self.assertEqual(row["move"]["steer"], "left")
+
+
+class Grid(unittest.TestCase):
+    def test_field(self):
+        from probes import FIELD
+
+        tap, *base = read("tap")
+        for name, tag in FIELD.items():
+            header, *rows = read(name)
+            self.assertEqual(header, dict(tap, model=tag))
+            self.assertEqual(rows[0]["facts"], base[0]["facts"])
+            self.assertEqual(len(rows), len(base))
+
+    def test_shared_situations(self):
+        from probes import FIELD
+        from race import CHOICES
+
+        rows = read("probes")
+        by_key = {(r["driver"], r["n"], r["clean"]): r for r in rows}
+        self.assertEqual(len(rows), 30)
+        tape = read("tap")
+        diff = 0
+        for name in FIELD:
+            for n in (1, 19, 22):
+                a, b = [by_key[name, n, clean] for clean in (False, True)]
+                for sample in (a, b):
+                    self.assertEqual(sample["model"], FIELD[name])
+                    self.assertEqual(sample["facts"], tape[n]["facts"])
+                if any(a["move"][k] != b["move"][k] for k in CHOICES):
+                    diff += 1
+        self.assertEqual(diff, 4)
