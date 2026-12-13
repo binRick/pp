@@ -1,0 +1,8 @@
+/build/
+/renders/
+/.venv/
+__pycache__/
+*.zip
+*.dylib
+*.wav
+*.mp4
